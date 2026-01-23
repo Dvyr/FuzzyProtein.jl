@@ -1,0 +1,10 @@
+# This file is machine-generated - editing it directly is not advised
+
+julia_version = "1.12.4"
+manifest_format = "2.0"
+project_hash = "9b2a1364b77b85b1768f03fd4b7f7ebed2da3475"
+
+[[deps.FuzzyProtein]]
+path = "."
+uuid = "556eef93-f417-4a66-ac1b-8af61333b14e"
+version = "1.0.0-DEV"
