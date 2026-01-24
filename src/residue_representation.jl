@@ -1,0 +1,171 @@
+using StaticArrays
+using GeometryBasics
+using BioStructures
+
+# Enumerations (fast, compact)
+@enum BallTypes::UInt8 begin
+    NH_; CA_; CO_; # Backbone balls
+    MTL; #  4 -CH₃ ; in ALA, THR, ILE
+    AL1; #  5 -CH₂- ; in ARG, ASN, ASP, CYS, LEU, PHE, SER, HIS, TRP, TYR, THR
+    AL2; #  6 -CH₂-CH₂- ; in ARG, GLU, GLN, LYS, MET
+    ISO; #  7 -CH(CH₃)₂ ; in ILE, VAL, LEU
+    CN3; #  8 -N-C(NH₂)₂⁺ ; in ARG
+    IMI; #  9 imidazole ring ; in HIS
+    AMO; # 10 -NH₂ ; in LYS
+    ACD; # 11 -COO⁻ ; in ASP, GLU
+    AMD; # 12 -CONH₂ ; in ASN, GLN
+    SH_; # 13 -SH ; in CYS
+    SC_; # 14 -S-CH₃ ; in MET
+    PHL; # 15 phenyl ring ; in PHE, TYR, TRP
+    PYR; # 16 pyrrole ring ; in TRP
+    OH_; # 17 -OH ; in SER, THR, TYR
+    PRL; # 18 pyrrolidine ring ; in PRO
+end
+
+const BALL_INFO = Dict(
+    NH_ => "NH_BB",
+    CA_ => "Cα",
+    CO_ => "C=O_BB",
+    MTL => "-CH₃",
+    AL1 => "-CH₂-",
+    AL2 => "-CH₂-CH₂-",
+    ISO => "-CH(CH₃)₂",
+    CN3 => "-N-C(NH₂)₂⁺",
+    IMI => "imidazole",
+    AMO => "-NH₂",
+    ACD => "-COO⁻",
+    AMD => "-CONH₂",
+    SH_ => "-SH",
+    SC_ => "-S-CH₃",
+    PHL => "phenyl",
+    PYR => "pyrrole",
+    OH_ => "-OH",
+    PRL => "pyrrolidine"
+)
+
+const BALL_NAMES = Dict(
+    NH_ => "NHB",
+    CA_ => "CA",
+    CO_ => "COB",
+    MTL => "MTL",
+    AL1 => "AL1",
+    AL2 => "AL2",
+    ISO => "ISO",
+    CN3 => "CN3",
+    IMI => "IMI",
+    AMO => "AMO",
+    ACD => "ACD",
+    AMD => "AMD",
+    SH_ => "SH",
+    SC_ => "SC",
+    PHL => "PHL",
+    PYR => "PYR",
+    OH_ => "OH",
+    PRL => "PRL" 
+)
+
+const BALL_DEFS = Dict(
+    "ALA" => [["CB"]],  # one atom sidechain
+    "ARG" => [["CB"],["CG","CD"],["NE","CZ","NH1","NH2"]],
+    "ASP" => [["CB"],["CG","OD1","OD2"]],
+    "ASN" => [["CB"],["CG","OD1","ND2"]],
+    "CYS" => [["CB"],["SG"]],
+    "GLN" => [["CB","CG"],["CD","OE1","NE2"]],
+    "GLU" => [["CB","CG"],["CD","OE1","OE2"]],
+    "GLY" => [],
+    "HIS" => [["CB"],["CG","ND1","CD2","CE1","NE2"]],
+    "HYP" => [["CB","CG","CD"]],
+    "ILE" => [["CB","CG1","CG2"],["CD1"]],
+    "LEU" => [["CB"],["CG","CD1","CD2"]],
+    "LYS" => [["CB","CG"],["CD","CE"],["NZ"]],
+    "MET" => [["CB","CG"],["SD","CE"]],
+    "PHE" => [["CB"],["CG","CD1","CD2","CE1","CE2","CZ"]],
+    "PRO" => [["N","CA","CB","CG","CD"]],
+    "SER" => [["CB"],["OG"]],
+    "THR" => [["CB","CG2"],["OG1"]],
+    "TRP" => [["CB"],["CG","CD1","NE1","CE2","CD2"],["CD2","CE2","CE3","CZ2","CH2","CZ3"]],
+    "TYR" => [["CB"],["CG","CD1","CD2","CE1","CE2","CZ"],["OH"]],
+    "VAL" => [["CB","CG1","CG2"]],
+)
+
+@enum AtomTypes::UInt8 begin
+    CA; C; N; O
+    CB
+    CG; SG; OG1; CG2; OG; CG1
+    CD; OD1; ND2; AD1; AD2; CD1; CD2; SD; OD2; ND1
+    NE; OE1; OE2; CE; CE1; CE2; NE2; AE1; AE2; NE1
+    CE3
+    CZ; NZ; CZ2; CZ3
+    NH1; NH2; CH2; OH
+    OXT
+    CH3
+    ZZ
+end
+
+@enum ResidueTypes::UInt8 begin
+    GLY; ARG; HIS; LYS; ASP; GLU; ASN; CYS; GLN; SER
+    THR; TYR; ALA; ILE; LEU; MET; PHE; TRP; VAL; PRO
+    HYP; ACE; ZZZ
+end
+
+test_points = [Point{3,Float32}(0.0, 0.0, 0.0), 
+        Point{3,Float32}(1.0, 1.0, 1.0), 
+        Point{3,Float32}(2.0, 2.0, 2.0)]
+
+const SIDECHAIN_DEFS = Dict{String, Vector{BallTypes}}(
+    "GLY" => [],
+    "ALA" => [MTL],
+    "ARG" => [AL1, AL2, CN3],
+    "ASN" => [AL1, AMD],
+    "ASP" => [AL1, ACD],
+    "CYS" => [AL1, SH_],
+    "GLN" => [AL2, AMD],
+    "GLU" => [AL2, ACD],
+    "HIS" => [AL1, IMI],
+    "ILE" => [ISO, AL1],
+    "LEU" => [AL1, ISO],
+    "LYS" => [AL2, AL2, AMD],
+    "MET" => [AL2, SC_],
+    "PHE" => [AL1, PHL],
+    "PRO" => [PRL],
+    "SER" => [AL1, OH_],
+    "THR" => [AL2, OH_],
+    "TRP" => [AL1, PYR, PHL],
+    "TYR" => [AL1, PHL, OH_],
+    "VAL" => [ISO],
+)
+
+# Structure "ResidueModel" with fields for three backbone atoms and 
+# variable number of sidechain atoms
+struct ResidueModel 
+    res_name::String
+    res_number::Int
+    # Dictionary of ball coordinates
+    balls::Dict{BallTypes,Point{3,Float64}}
+    res_list::Vector{BallTypes}
+    # inner constructor, genrating a ResidueModel from BioStructures residue
+    function ResidueModel(res::BioStructures.Residue)
+        balls = Dict{BallTypes,Point{3,Float64}}()
+        ball_names = Vector{BallTypes}()
+        balls[NH_] = res.atoms["N"].coords
+        balls[CA_] = res.atoms["CA"].coords
+        balls[CO_] = res.atoms["C"].coords
+        residue_model_balls = SIDECHAIN_DEFS[res.name]
+
+        # Calculate sidechain ball positions
+        res_type = res.name
+        if haskey(BALL_DEFS, res_type)
+            ball_defs = BALL_DEFS[res_type]  # a list of lists of atom names
+            for (i, ball_def) in enumerate(ball_defs) # number of sidechain balls
+                atom_coords = [res.atoms[atom_name].coords for atom_name in ball_def if haskey(res.atoms, atom_name)]
+                if !isempty(atom_coords)
+                    # Compute centroid of the atoms for ball position
+                    centroid = sum(atom_coords) / length(atom_coords)
+                    balls[residue_model_balls[i]] = centroid
+                end
+            end
+        end
+
+        new(res.name, res.number, balls, SIDECHAIN_DEFS[res_type])
+    end      
+end

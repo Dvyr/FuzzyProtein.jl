@@ -1,9 +1,15 @@
 name = "FuzzyProtein"
 uuid = "556eef93-f417-4a66-ac1b-8af61333b14e"
-authors = ["Mariusz Milik"]
 version = "1.0.0-DEV"
+authors = ["Mariusz Milik"]
+
+[deps]
+BioStructures = "de9282ab-8554-53be-b2d6-f6c222edabfc"
+GeometryBasics = "5c1252a2-5f33-56bf-86c9-59e7332b4326"
 
 [compat]
+BioStructures = "4.7.0"
+GeometryBasics = "0.5.10"
 julia = "1.10.10"
 
 [extras]
