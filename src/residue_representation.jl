@@ -1,6 +1,7 @@
 using StaticArrays
 using GeometryBasics
 using BioStructures
+using LinearAlgebra
 
 """
 Ball types used in the coarse-grained representation.
@@ -277,6 +278,47 @@ function Base.show(io::IO, res_model::ResidueModel)
         ball_name = BALL_NAMES[ball_type]
         println(io, "  Ball: $ball_name at $(round.(coord, digits=3))")
     end
+end
+
+# calculate CA distance between two residues in a ProteinChainModel
+function ca_distance(protein::ProteinChainModel, res_num1::Int, res_num2::Int)
+    res_model1 = get_residue_model(protein, res_num1)
+    res_model2 = get_residue_model(protein, res_num2)
+    if res_model1 === nothing || res_model2 === nothing
+        error("One or both residues not found in chain $(protein.chain_id)")
+    end
+    ca1 = res_model1.balls[CA_]
+    ca2 = res_model2.balls[CA_]
+    # calculate Euclidean distance of two GeometryBasics.Point3f objects
+    return norm(ca1 - ca2)
+end
+
+# calculate the closest distance between any two balls of two residues
+# add an option to return the ball types involved in the minimum distance
+function min_ball_distance(protein::ProteinChainModel, res_num1::Int, res_num2::Int; return_types::Bool=false)
+    res_model1 = get_residue_model(protein, res_num1)
+    res_model2 = get_residue_model(protein, res_num2)
+    if res_model1 === nothing || res_model2 === nothing
+        error("One or both residues not found in chain $(protein.chain_id)")
+    end
+    pairs1 = collect(res_model1.balls)
+    pairs2 = collect(res_model2.balls)
+    min_d2 = Inf
+    min_types = (NH_, NH_)
+    @inbounds for (type1, coord1) in pairs1
+        for (type2, coord2) in pairs2
+            d2 = sum(abs2, coord1 - coord2)
+            if d2 < min_d2
+                min_d2 = d2
+                min_types = (type1, type2)
+                if min_d2 == 0.0
+                    return return_types ? (0.0, min_types...) : 0.0
+                end
+            end
+        end
+    end
+    dist = sqrt(min_d2)
+    return return_types ? (dist, min_types...) : dist
 end
 
 # struc = downloadpdb("1CRN")
