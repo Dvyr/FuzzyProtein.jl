@@ -157,6 +157,29 @@ const SIDECHAIN_DEFS = Dict{String, Vector{BallTypes}}(
     "VAL" => [ISO],
 )
 
+const STANDARD_AA = Set([
+    "ALA", "ARG", "ASN", "ASP", "CYS",
+    "GLN", "GLU", "GLY", "HIS", "ILE",
+    "LEU", "LYS", "MET", "PHE", "PRO",
+    "SER", "THR", "TRP", "TYR", "VAL"
+])
+
+# q: generate a function that for a given list of residue.atoms returns a vector with:
+# atom.coords if the atom is BioStructures.Atom type
+# or atom['A'].coords if the atom is a BioStructures.DisorderedAtom type
+function get_atom_coords(atom)
+    if atom isa BioStructures.Atom
+        return atom.coords
+    elseif atom isa BioStructures.DisorderedAtom
+    # take the first alternative
+        #println("Disordered atom $atom.number $(atom.name), taking first alternative.")
+        println(atom)
+        return atom['A'].coords
+    else
+        @warn "Unknown atom type: $(typeof(atom))"
+    end
+end
+
 """
 ResidueModel
 
@@ -186,17 +209,18 @@ struct ResidueModel
         end
 
         # Backbone balls (N, CA, C)
-        balls[NH_] = res.atoms["N"].coords
-        balls[CA_] = res.atoms["CA"].coords
-        balls[CO_] = res.atoms["C"].coords
+        balls[NH_] = get_atom_coords(res.atoms["N"])
+        balls[CA_] = get_atom_coords(res.atoms["CA"])
+        balls[CO_] = get_atom_coords(res.atoms["C"])
         residue_model_balls = SIDECHAIN_DEFS[res.name]
 
         # Calculate sidechain ball positions
         res_type = res.name
+        # println("Processing residue: $res_type at position $(res.number)")
         if haskey(BALL_DEFS, res_type)
             ball_defs = BALL_DEFS[res_type]  # a list of lists of atom names
             for (i, ball_def) in enumerate(ball_defs) # number of sidechain balls
-                atom_coords = [res.atoms[atom_name].coords
+                atom_coords = [get_atom_coords(res.atoms[atom_name])
                                for atom_name in ball_def
                                if haskey(res.atoms, atom_name)]
                 if !isempty(atom_coords)
@@ -212,3 +236,52 @@ struct ResidueModel
         new(res.name, res.number, balls, SIDECHAIN_DEFS[res_type])
     end      
 end
+
+
+struct ProteinChainModel
+    chain_id::String
+    residues::Vector{ResidueModel}
+
+    function ProteinChainModel(chain::BioStructures.Chain)
+        residue_models = ResidueModel[]
+        # use only standard residues
+        for res in values(chain.residues)
+            if !(res.name in STANDARD_AA)
+                @warn "Skipping non-standard residue: $(res.name) at position $(res.number)"
+                continue
+            end
+            push!(residue_models, ResidueModel(res))
+        end
+        # sort residues by residue number
+        sort!(residue_models, by = r -> r.res_number)
+        new(String(chain.id), residue_models)
+    end
+end
+
+# Function to access residue models in a ProteinChainModel by residue number
+function get_residue_model(protein::ProteinChainModel, res_number::Int)
+    for res_model in protein.residues
+        if res_model.res_number == res_number
+            return res_model
+        end
+    end
+    @warn "Residue number $res_number not found in chain $(protein.chain_id)"
+    return nothing
+end
+
+# Print residue model information in a readable format
+# keep float number formatting with 3 decimal places
+function Base.show(io::IO, res_model::ResidueModel)
+    println(io, "Residue: $(res_model.res_name) $(res_model.res_number)")
+    for (ball_type, coord) in res_model.balls
+        ball_name = BALL_NAMES[ball_type]
+        println(io, "  Ball: $ball_name at $(round.(coord, digits=3))")
+    end
+end
+
+# struc = downloadpdb("1CRN")
+struc = retrievepdb("1CRN")
+chain_A = struc["A"]
+protein_model = ProteinChainModel(chain_A);
+
+
