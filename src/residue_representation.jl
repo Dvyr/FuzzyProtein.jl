@@ -2,7 +2,16 @@ using StaticArrays
 using GeometryBasics
 using BioStructures
 
-# Enumerations (fast, compact)
+"""
+Ball types used in the coarse-grained representation.
+
+Backbone balls are `NH_`, `CA_`, and `CO_`; the rest describe sidechain
+functional groups.
+"""
+
+"""Convenience alias for 3D points used in this file."""
+const Point3 = Point{3,Float64}
+
 @enum BallTypes::UInt8 begin
     NH_; CA_; CO_; # Backbone balls
     MTL; #  4 -CH₃ ; in ALA, THR, ILE
@@ -22,6 +31,9 @@ using BioStructures
     PRL; # 18 pyrrolidine ring ; in PRO
 end
 
+"""
+Human-readable descriptions for each ball type.
+"""
 const BALL_INFO = Dict(
     NH_ => "NH_BB",
     CA_ => "Cα",
@@ -43,6 +55,9 @@ const BALL_INFO = Dict(
     PRL => "pyrrolidine"
 )
 
+"""
+Short labels for each ball type (useful for output or debugging).
+"""
 const BALL_NAMES = Dict(
     NH_ => "NHB",
     CA_ => "CA",
@@ -64,6 +79,12 @@ const BALL_NAMES = Dict(
     PRL => "PRL" 
 )
 
+"""
+Sidechain atom definitions per residue (PDB atom names).
+
+Each entry is a list of atom-name lists. Each inner list defines the atoms
+whose centroid will be used as a ball position.
+"""
 const BALL_DEFS = Dict(
     "ALA" => [["CB"]],  # one atom sidechain
     "ARG" => [["CB"],["CG","CD"],["NE","CZ","NH1","NH2"]],
@@ -88,6 +109,7 @@ const BALL_DEFS = Dict(
     "VAL" => [["CB","CG1","CG2"]],
 )
 
+"""Atom types (PDB-like naming)."""
 @enum AtomTypes::UInt8 begin
     CA; C; N; O
     CB
@@ -102,16 +124,16 @@ const BALL_DEFS = Dict(
     ZZ
 end
 
+"""Residue types (3-letter codes)."""
 @enum ResidueTypes::UInt8 begin
     GLY; ARG; HIS; LYS; ASP; GLU; ASN; CYS; GLN; SER
     THR; TYR; ALA; ILE; LEU; MET; PHE; TRP; VAL; PRO
     HYP; ACE; ZZZ
 end
 
-test_points = [Point{3,Float32}(0.0, 0.0, 0.0), 
-        Point{3,Float32}(1.0, 1.0, 1.0), 
-        Point{3,Float32}(2.0, 2.0, 2.0)]
-
+"""
+Sidechain ball types per residue in the order expected by `BALL_DEFS`.
+"""
 const SIDECHAIN_DEFS = Dict{String, Vector{BallTypes}}(
     "GLY" => [],
     "ALA" => [MTL],
@@ -135,18 +157,35 @@ const SIDECHAIN_DEFS = Dict{String, Vector{BallTypes}}(
     "VAL" => [ISO],
 )
 
-# Structure "ResidueModel" with fields for three backbone atoms and 
-# variable number of sidechain atoms
+"""
+ResidueModel
+
+Stores a residue name/number and a dictionary of ball coordinates.
+The dictionary includes backbone balls (`NH_`, `CA_`, `CO_`) and any
+sidechain balls defined by `BALL_DEFS`/`SIDECHAIN_DEFS`.
+"""
 struct ResidueModel 
     res_name::String
     res_number::Int
     # Dictionary of ball coordinates
-    balls::Dict{BallTypes,Point{3,Float64}}
+    balls::Dict{BallTypes,Point3}
     res_list::Vector{BallTypes}
     # inner constructor, genrating a ResidueModel from BioStructures residue
     function ResidueModel(res::BioStructures.Residue)
-        balls = Dict{BallTypes,Point{3,Float64}}()
-        ball_names = Vector{BallTypes}()
+        balls = Dict{BallTypes,Point3}()
+        # Validate residue name
+        if !haskey(SIDECHAIN_DEFS, res.name)
+            @warn "Unknown residue name: $(res.name)"
+        end
+
+        # Validate backbone atoms (N, CA, C)
+        for atom_name in ("N", "CA", "C")
+            if !haskey(res.atoms, atom_name)
+                @warn "Residue $(res.name) is missing backbone atom: $atom_name"
+            end
+        end
+
+        # Backbone balls (N, CA, C)
         balls[NH_] = res.atoms["N"].coords
         balls[CA_] = res.atoms["CA"].coords
         balls[CO_] = res.atoms["C"].coords
@@ -157,13 +196,17 @@ struct ResidueModel
         if haskey(BALL_DEFS, res_type)
             ball_defs = BALL_DEFS[res_type]  # a list of lists of atom names
             for (i, ball_def) in enumerate(ball_defs) # number of sidechain balls
-                atom_coords = [res.atoms[atom_name].coords for atom_name in ball_def if haskey(res.atoms, atom_name)]
+                atom_coords = [res.atoms[atom_name].coords
+                               for atom_name in ball_def
+                               if haskey(res.atoms, atom_name)]
                 if !isempty(atom_coords)
                     # Compute centroid of the atoms for ball position
                     centroid = sum(atom_coords) / length(atom_coords)
                     balls[residue_model_balls[i]] = centroid
                 end
             end
+        else
+            error("No BALL_DEFS entry for residue: $res_type")
         end
 
         new(res.name, res.number, balls, SIDECHAIN_DEFS[res_type])
